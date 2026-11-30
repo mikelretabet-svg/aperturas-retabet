@@ -25,7 +25,7 @@
     checklist_firmado_por: 'Checklist firmado por', checklist_firmado_en: 'Fecha de firma', titulo: 'Título', prioridad: 'Prioridad',
     responsable_nombre: 'Responsable de tienda', peso: 'Peso', requisito: 'Requisito', hito: 'Hito'
   };
-  const PESTANAS = [['tareas', 'Tareas'], ['departamentos', 'Departamentos'], ['requisitos', 'Requisitos de apertura'], ['historial', 'Historial']];
+  const PESTANAS = [['tareas', 'Tareas'], ['calendario', 'Calendario'], ['departamentos', 'Departamentos'], ['requisitos', 'Requisitos de apertura'], ['historial', 'Historial']];
 
   // ---------------------------------------------------------------
   // Estado de la aplicación
@@ -38,6 +38,7 @@
     filtros: { dpto: '', estado: 'pendientes', hito: '', vence: '', texto: '', criticas: false },
     filtroDpto: { tienda: '', verHechas: false },
     verTodasProximas: false,
+    filtroCal: { dpto: '', ocultarHechas: false },
     fotos: [],           // datos de las fotos (los ficheros están en Storage)
     urls: {},            // caché de enlaces firmados: ruta -> { url, hasta }
     avisos: [],          // avisos de la campana (los últimos 100)
@@ -289,6 +290,7 @@
     const q = new URLSearchParams(h);
     if (q.has('tienda')) return { vista: 'tienda', id: q.get('tienda'), p: q.get('p') || 'tareas', tarea: q.get('tarea') };
     if (q.has('dpto')) return { vista: 'dpto', codigo: q.get('dpto') };
+    if (q.has('calendario')) return { vista: 'calendario', id: q.get('calendario') };
     return { vista: 'general' };
   }
   function ir(hash) { if (location.hash === hash) pintar(); else location.hash = hash; }
@@ -301,6 +303,7 @@
     const v = $('#vista');
     if (r.vista === 'tienda' && tiendaPorId(r.id)) v.innerHTML = vistaTienda(r);
     else if (r.vista === 'dpto') v.innerHTML = vistaDepartamento(r);
+    else if (r.vista === 'calendario') v.innerHTML = vistaCalendario(r);
     else v.innerHTML = vistaGeneral();
     enlazarVista(r);
     if (r.vista === 'tienda' && r.p === 'historial') cargarHistorial(r.id);
@@ -312,6 +315,7 @@
     let h = '<div class="menu-titulo">Seguimiento</div>';
     h += a('#general', 'Vista general', r.vista === 'general');
     h += a('#dpto=' + (r.codigo || (S.departamentos[0] || {}).codigo || ''), 'Por departamento', r.vista === 'dpto');
+    h += a('#calendario=' + encodeURIComponent(r.vista === 'calendario' ? r.id : (S.yo.tienda_id || (S.tiendas[0] || {}).id || '')), 'Calendario', r.vista === 'calendario');
     h += '<div class="menu-titulo">Tiendas</div>';
     S.tiendas.forEach((t) => {
       h += a('#tienda=' + encodeURIComponent(t.id), esc(t.nombre), r.vista === 'tienda' && r.id === t.id, `<span class="menu-num">${t.avance}%</span>`);
@@ -486,6 +490,7 @@
     if (r.p === 'departamentos') h += pestanaDepartamentos(t);
     else if (r.p === 'requisitos') h += pestanaRequisitos(t, req, faltanFirma);
     else if (r.p === 'historial') h += '<div id="zonaHistorial" class="vacio">Cargando historial…</div>';
+    else if (r.p === 'calendario') h += calendarioHTML(t, false);
     else h += pestanaTareas(t);
     h += '</section>';
     return h;
@@ -613,6 +618,108 @@
   }
 
   // ---------------------------------------------------------------
+  // CALENDARIO (cronograma por semanas, como el Excel de calendarización)
+  // Barra = ventana de trabajo de la tarea; marca = fecha límite.
+  // Columnas destacadas: día de repaso (checklist) y día de apertura.
+  // ---------------------------------------------------------------
+  const DIA_MS = 864e5;
+  const diasEntre = (a, b) => Math.round((aFecha(b) - aFecha(a)) / DIA_MS);
+  const sumarDias = (s, n) => { const d = aFecha(s); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); };
+  const lunesDe = (s) => { const d = aFecha(s); const w = (d.getDay() + 6) % 7; d.setDate(d.getDate() - w); return d.toISOString().slice(0, 10); };
+  const hoyISO = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Madrid' }).format(new Date());
+
+  function vistaCalendario(r) {
+    const t = tiendaPorId(r.id) || tiendaPorId(S.yo.tienda_id) || S.tiendas[0];
+    if (!t) return '<div class="vacio">Sin tiendas.</div>';
+    let h = `<div class="cabecera"><div><h1>Calendario</h1><p class="sub">Cronograma por semanas, como el Excel de calendarización. Pulsa una barra para abrir la tarea.</p></div></div>`;
+    h += '<section class="tarjeta sin-pad">' + calendarioHTML(t, true) + '</section>';
+    return h;
+  }
+
+  function calendarioHTML(t, conSelector) {
+    const f = S.filtroCal;
+    const ap = t.fecha_apertura, ini = t.fecha_inicio;
+    if (!ap || !ini) return '<div class="vacio">Esta tienda no tiene fechas de inicio y apertura.</div>';
+    let tareas = S.tareas.filter((x) => x.tienda_id === t.id && x.fecha_limite);
+    if (f.dpto) tareas = tareas.filter((x) => x.departamento === f.dpto);
+    if (f.ocultarHechas) tareas = tareas.filter(abierta);
+    // Rango: del lunes de la semana de inicio al domingo de la semana posterior a la apertura
+    let fin = sumarDias(ap, 7);
+    S.tareas.filter((x) => x.tienda_id === t.id && x.fecha_limite > fin).forEach((x) => { fin = x.fecha_limite; });
+    const minIni = S.tareas.filter((x) => x.tienda_id === t.id).reduce((m, x) => (x.fecha_inicio_ventana && x.fecha_inicio_ventana < m ? x.fecha_inicio_ventana : m), ini);
+    const desde = lunesDe(minIni);
+    const semanas = Math.ceil((diasEntre(desde, fin) + 1) / 7);
+    const totalDias = semanas * 7;
+    const pos = (s) => (diasEntre(desde, s) / totalDias) * 100;        // % desde la izquierda
+    const ancho = (a, b) => ((diasEntre(a, b) + 1) / totalDias) * 100;
+    const hoy = hoyISO();
+    const checklist = (S.hitosTienda.find((x) => x.tienda_id === t.id && x.hito === 'H7') || {}).fecha;
+    const opt = (v, txt, sel) => `<option value="${esc(v)}" ${sel === v ? 'selected' : ''}>${esc(txt)}</option>`;
+
+    let h = '<div class="filtros no-imprimir">';
+    if (conSelector) h += `<div class="grupo"><label for="calTienda">Tienda</label><select id="calTienda" data-cal="tienda">${S.tiendas.map((x) => opt(x.id, x.nombre, t.id)).join('')}</select></div>`;
+    h += `<div class="grupo"><label for="calDpto">Departamento</label><select id="calDpto" data-cal="dpto">${opt('', 'Todos', f.dpto)}${S.departamentos.map((d) => opt(d.codigo, d.nombre, f.dpto)).join('')}</select></div>`;
+    h += `<div class="grupo check"><label><input type="checkbox" data-cal="ocultarHechas" ${f.ocultarHechas ? 'checked' : ''}> Ocultar hechas</label></div>`;
+    h += `<button class="btn peq" data-accion="imprimir">Imprimir</button><span class="contador">${esc(t.nombre)} · ${fLarga(ini)} → ${fLarga(ap)}</span></div>`;
+
+    // Leyenda (como la del Excel, más los estados)
+    h += `<div class="cal-leyenda"><span><i class="cal-l ventana"></i>Ventana de trabajo</span><span><i class="cal-l limite"></i>Fecha límite</span>
+      <span><i class="cal-l repaso"></i>Día de repaso (checklist)</span><span><i class="cal-l apertura"></i>Día de apertura</span><span><i class="cal-l hoy"></i>Hoy</span>
+      <span><i class="cal-l b-hecha"></i>Hecha</span><span><i class="cal-l b-en_curso"></i>En curso</span><span><i class="cal-l b-bloqueada"></i>Bloqueada</span><span><i class="cal-l b-vencida"></i>Vencida</span></div>`;
+
+    // Lista de hitos numerados (los números coinciden con las marcas de la línea de tiempo)
+    h += '<div class="cal-lista-hitos">' + S.hitosTienda.filter((x) => x.tienda_id === t.id && x.fecha).map((x, i) =>
+      `<span class="cal-chip ${x.cumplido ? 'cumplido' : x.vencido ? 'vencido' : ''}"><b>${i + 1}</b>${esc(x.nombre)} <small>${fCorta(x.fecha)}</small></span>`).join('') + '</div>';
+
+    // Capas verticales comunes: repaso, apertura, hoy
+    const capas = (checklist ? `<div class="cal-col repaso" style="left:${pos(checklist)}%;width:${ancho(checklist, checklist)}%"></div>` : '')
+      + `<div class="cal-col apertura" style="left:${pos(ap)}%;width:${ancho(ap, ap)}%"></div>`
+      + (hoy >= desde && hoy <= sumarDias(desde, totalDias - 1) ? `<div class="cal-hoy" style="left:${pos(hoy) + ancho(hoy, hoy) / 2}%"></div>` : '');
+
+    h += `<div class="cal-envoltura"><div class="cal" style="--semanas:${semanas}">`;
+    // Cabecera: meses y semanas
+    let meses = '', sem = '';
+    let mesActual = '', inicioMes = 0;
+    for (let i = 0; i < semanas; i++) {
+      const lunes = sumarDias(desde, i * 7);
+      const dl = aFecha(lunes);
+      const nm = new Intl.DateTimeFormat('es-ES', { month: 'long' }).format(dl);
+      const m = nm.charAt(0).toUpperCase() + nm.slice(1) + ' ' + dl.getFullYear();
+      if (m !== mesActual) {
+        if (mesActual) meses += `<div class="cal-mes" style="grid-column:${inicioMes + 1} / ${i + 1}">${esc(mesActual)}</div>`;
+        mesActual = m; inicioMes = i;
+      }
+      sem += `<div class="cal-sem ${lunes <= hoy && hoy <= sumarDias(lunes, 6) ? 'actual' : ''}" title="Semana ${i + 1}: del ${fLarga(lunes)} al ${fLarga(sumarDias(lunes, 6))}"><b>S${i + 1}</b><span>${fCorta(lunes)}</span></div>`;
+    }
+    meses += `<div class="cal-mes" style="grid-column:${inicioMes + 1} / ${semanas + 1}">${esc(mesActual)}</div>`;
+    h += `<div class="cal-fila cal-cab"><div class="cal-et"></div><div class="cal-pista cal-rejilla">${meses}</div></div>`;
+    h += `<div class="cal-fila cal-cab"><div class="cal-et">Tarea</div><div class="cal-pista cal-rejilla">${sem}</div></div>`;
+
+    // Hitos
+    const hitos = S.hitosTienda.filter((x) => x.tienda_id === t.id && x.fecha);
+    // Cada hito se marca con su número en la línea de tiempo; nombres y fechas van en la lista de encima
+    h += `<div class="cal-fila cal-hitos"><div class="cal-et"><b>Hitos</b></div><div class="cal-pista">${capas}${hitos.map((x, i) =>
+      `<span class="cal-hito ${x.cumplido ? 'cumplido' : x.vencido ? 'vencido' : ''} ${i % 2 ? 'abajo' : ''}" style="left:${pos(x.fecha) + ancho(x.fecha, x.fecha) / 2}%" title="${i + 1}. ${esc(x.nombre)} · ${fLarga(x.fecha)} · ${x.cumplido ? 'cumplido' : x.vencido ? 'vencido' : 'pendiente'}"><i>${i + 1}</i></span>`).join('')}</div></div>`;
+
+    // Filas agrupadas por departamento
+    S.departamentos.forEach((d) => {
+      const ts = tareas.filter((x) => x.departamento === d.codigo).sort((a, b) => String(a.fecha_inicio_ventana).localeCompare(String(b.fecha_inicio_ventana)) || a.orden - b.orden);
+      if (!ts.length) return;
+      const pct = avanceDe(S.tareas.filter((x) => x.tienda_id === t.id && x.departamento === d.codigo));
+      h += `<div class="cal-fila cal-dpto"><div class="cal-et"><b>${esc(d.nombre)}</b> <span class="peq">${pct}%</span></div><div class="cal-pista cal-rejilla-fondo">${capas}</div></div>`;
+      ts.forEach((x) => {
+        const a = x.fecha_inicio_ventana && x.fecha_inicio_ventana <= x.fecha_limite ? x.fecha_inicio_ventana : x.fecha_limite;
+        const estadoBarra = x.estado === 'hecha' ? 'hecha' : x.estado === 'bloqueada' ? 'bloqueada' : x.vencida ? 'vencida' : x.estado === 'en_curso' ? 'en_curso' : x.estado === 'no_aplica' ? 'no_aplica' : 'pendiente';
+        const titulo = `${x.codigo} ${x.titulo}${x.requisito ? ' (requisito ' + x.requisito + ')' : ''} · ${ESTADO_TAREA[x.estado]} · ${fLarga(a)} → ${fLarga(x.fecha_limite)}${x.responsable_texto ? ' · ' + x.responsable_texto : ''}`;
+        h += `<div class="cal-fila ${esReciente(x.id) ? 'recien' : ''}"><div class="cal-et" title="${esc(x.codigo + ' ' + x.titulo)}"><span class="cod">${esc(x.codigo)}</span> ${esc(x.titulo)}</div>
+          <div class="cal-pista cal-rejilla-fondo">${capas}<div role="button" tabindex="0" class="cal-barra b-${estadoBarra}" data-tarea="${esc(x.id)}" style="left:${pos(a)}%;width:${ancho(a, x.fecha_limite)}%" title="${esc(titulo)}" aria-label="${esc(titulo)}"><span class="cal-limite"></span></div></div></div>`;
+      });
+    });
+    if (!tareas.length) h += '<div class="vacio">Ninguna tarea con estos filtros.</div>';
+    return h + '</div></div>';
+  }
+
+  // ---------------------------------------------------------------
   // VISTA POR DEPARTAMENTO
   // ---------------------------------------------------------------
   function vistaDepartamento(r) {
@@ -699,6 +806,12 @@
     if (tSel) tSel.addEventListener('change', () => { S.filtroDpto.tienda = tSel.value; pintar(); });
     const hChk = v.querySelector('[data-dpto-hechas]');
     if (hChk) hChk.addEventListener('change', () => { S.filtroDpto.verHechas = hChk.checked; pintar(); });
+    // Filtros del calendario
+    v.querySelectorAll('[data-cal]').forEach((el) => el.addEventListener('change', () => {
+      if (el.dataset.cal === 'tienda') { ir('#calendario=' + encodeURIComponent(el.value)); return; }
+      S.filtroCal[el.dataset.cal] = el.type === 'checkbox' ? el.checked : el.value;
+      pintar();
+    }));
     // Botones de acción
     v.querySelectorAll('[data-accion]').forEach((b) => b.addEventListener('click', () => accion(b.dataset.accion, r, b)));
     // Abrir la tarea indicada en la URL
@@ -710,6 +823,13 @@
     if (nombre === 'limpiar') { S.filtros = { dpto: '', estado: 'pendientes', hito: '', vence: '', texto: '', criticas: false }; pintar(); return; }
     if (nombre === 'fechas') { modalFechas(t); return; }
     if (nombre === 'verProximas') { S.verTodasProximas = !S.verTodasProximas; pintar(); return; }
+    if (nombre === 'imprimir') {
+      // Al imprimir el calendario se oculta el resto de la página
+      document.body.classList.add('imprimiendo-cal');
+      window.addEventListener('afterprint', () => document.body.classList.remove('imprimiendo-cal'), { once: true });
+      window.print();
+      return;
+    }
     if (boton.getAttribute('aria-disabled') === 'true') {
       if (nombre === 'firmar') aviso('Para firmar faltan requisitos. Revisa la pestaña «Requisitos de apertura».', 'mal');
       if (nombre === 'go') aviso('Solo se puede autorizar con los 14 requisitos cumplidos.', 'mal');
