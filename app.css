@@ -202,7 +202,7 @@ table.tabla{width:100%;border-collapse:collapse}
 .acciones{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
 
 /* ---------- Línea de tiempo ---------- */
-.linea-tiempo{display:grid;grid-template-columns:repeat(9,minmax(100px,1fr));overflow-x:auto;padding:6px 0 2px;scrollbar-width:thin}
+.linea-tiempo{display:grid;grid-template-columns:repeat(var(--n,6),minmax(100px,1fr));overflow-x:auto;padding:6px 0 2px;scrollbar-width:thin}
 .hito{position:relative;padding:16px 8px 6px;border-top:4px solid var(--pista);cursor:pointer;min-width:100px}
 .hito:hover{background:var(--superficie-2)}
 .hito::before{content:"";position:absolute;top:-9px;left:8px;width:14px;height:14px;border-radius:50%;background:var(--superficie);border:3px solid var(--linea-fuerte)}
@@ -283,7 +283,21 @@ table.tabla{width:100%;border-collapse:collapse}
 .cal-sem b{color:var(--tinta)}
 .cal-sem.actual{background:var(--lima-suave)}
 .cal-dpto .cal-et{background:var(--superficie-2)}
-.cal-dpto{background:var(--superficie-2)}
+.cal-dpto{background:var(--superficie-2);cursor:pointer;min-height:36px}
+.cal-dpto:hover .cal-et,.cal-dpto:focus-visible .cal-et{background:var(--hover)}
+.cal-dpto:focus-visible{outline:3px solid rgba(144,232,0,.6);outline-offset:-3px}
+.cal-dpto .cal-et{display:flex;align-items:center;gap:6px}
+.cal-dpto .cal-et b{overflow:hidden;text-overflow:ellipsis}
+.cal-dpto .et{font-size:.72rem;padding:0 6px}
+.cal-flecha{display:inline-block;transition:transform .15s;color:var(--gris)}
+.cal-dpto.abierto .cal-flecha{transform:rotate(90deg)}
+.cal-pct{font-weight:700;color:var(--verde-texto);margin-left:auto}
+.cal-resumen{position:absolute;top:9px;bottom:9px;border-radius:5px;background:var(--pista);border:1px solid var(--linea-fuerte);overflow:hidden;z-index:1}
+.cal-resumen>i{display:block;height:100%;background:var(--lima)}
+.cal-resumen.r-hecha{border-color:var(--lima)}
+.cal-resumen.r-bloqueada{border:2px solid var(--grave-texto)}
+.cal-resumen.r-vencida{border:2px solid #D97706}
+.cal-tarea .cal-et{padding-left:28px}
 .cal-hitos{min-height:50px}
 .cal-col{position:absolute;top:0;bottom:0;z-index:0}
 .cal-col.repaso{background:rgba(120,170,220,.25)}
@@ -316,6 +330,8 @@ table.tabla{width:100%;border-collapse:collapse}
 .cal-leyenda span{display:inline-flex;align-items:center;gap:6px}
 .cal-l{display:inline-block;width:22px;height:12px;border-radius:3px;border:1px solid var(--linea-fuerte)}
 .cal-l.ventana{background:var(--pista)}
+.cal-l.bloque{width:34px;background:var(--pista);overflow:hidden;display:inline-flex}
+.cal-l.bloque>i{display:block;width:65%;background:var(--lima)}
 .cal-l.limite{background:#F2A100;width:8px;border-color:#F2A100}
 .cal-l.repaso{background:rgba(120,170,220,.35);border-color:transparent}
 .cal-l.apertura{background:rgba(144,232,0,.5);border-color:transparent}

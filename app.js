@@ -22,7 +22,7 @@
     estado: 'Estado', motivo_bloqueo: 'Motivo de bloqueo', responsable_texto: 'Responsable', enlace: 'Enlace', notas: 'Notas',
     fecha_limite_manual: 'Fecha límite', fecha_apertura: 'Fecha de apertura', fecha_inicio: 'Inicio de obra',
     go_decision: 'Autorización de apertura', go_motivo: 'Motivo del aplazamiento', go_por: 'Decidido por', go_en: 'Fecha de decisión',
-    checklist_firmado_por: 'Checklist firmado por', checklist_firmado_en: 'Fecha de firma', titulo: 'Título', prioridad: 'Prioridad',
+    abierta_en: 'Apertura registrada', abierta_por: 'Apertura registrada por', checklist_firmado_por: 'Checklist firmado por', checklist_firmado_en: 'Fecha de firma', titulo: 'Título', prioridad: 'Prioridad',
     responsable_nombre: 'Responsable de tienda', peso: 'Peso', requisito: 'Requisito', hito: 'Hito'
   };
   const PESTANAS = [['tareas', 'Tareas'], ['calendario', 'Calendario'], ['departamentos', 'Departamentos'], ['requisitos', 'Requisitos de apertura'], ['historial', 'Historial']];
@@ -39,6 +39,7 @@
     filtroDpto: { tienda: '', verHechas: false },
     verTodasProximas: false,
     filtroCal: { dpto: '', ocultarHechas: false },
+    calAbiertos: new Set(),   // bloques del calendario desplegados (por defecto, todos plegados)
     fotos: [],           // datos de las fotos (los ficheros están en Storage)
     urls: {},            // caché de enlaces firmados: ruta -> { url, hasta }
     avisos: [],          // avisos de la campana (los últimos 100)
@@ -374,8 +375,8 @@
       h += `<div class="fila-tienda fila-click ${esReciente(t.id) ? 'recien' : ''}" tabindex="0" data-ir="#tienda=${esc(t.id)}">
         <div class="col-nombre"><div class="nombre">${esc(t.nombre)}</div><div class="peq">${esc(t.responsable_nombre || 'Sin responsable')}</div></div>
         <div class="col-avance">${barra(t.avance)}
-          <div class="peq" style="margin-top:5px"><b class="num">${t.avance}%</b> · ${t.tareas_hechas}/${t.tareas_aplicables} tareas · próximo hito: <b>${esc(t.proximo_hito || '—')}</b>${t.proximo_hito_fecha ? ', ' + fCorta(t.proximo_hito_fecha) : ''}</div></div>
-        <div class="col-req">${barra(Math.round((100 * t.requisitos_cumplidos) / (t.requisitos_total || 14)), 'req')}<div class="peq" style="margin-top:5px"><b class="num">${t.requisitos_cumplidos}/${t.requisitos_total}</b> requisitos</div></div>
+          <div class="peq" style="margin-top:5px"><b class="num">${t.avance}%</b> · ${t.tareas_hechas}/${t.tareas_aplicables} necesidades · próximo hito: <b>${esc(t.proximo_hito || '—')}</b>${t.proximo_hito_fecha ? ', ' + fCorta(t.proximo_hito_fecha) : ''}</div></div>
+        <div class="col-req">${barra(Math.round((100 * t.requisitos_cumplidos) / (t.requisitos_total || 1)), 'req')}<div class="peq" style="margin-top:5px"><b class="num">${t.requisitos_cumplidos}/${t.requisitos_total}</b> requisitos</div></div>
         <div class="col-estado">${etTienda(t)}${t.motivo_estado ? `<div class="motivo">${esc(t.motivo_estado)}</div>` : ''}</div>
         <div class="fecha"><div class="grande">${fLarga(t.fecha_apertura)}</div><div class="peq">${dias === null || dias === undefined ? 'Sin fecha' : dias >= 0 ? 'faltan ' + dias + ' días' : 'hace ' + (-dias) + ' días'}</div></div>
       </div>`;
@@ -431,7 +432,7 @@
 
   // Estado: desplegable si el usuario puede editar; etiqueta si no
   function celdaEstado(t) {
-    if (!puedeEditar(t.tienda_id) || t.codigo === 'APR-03') return et(t.estado, ESTADO_TAREA[t.estado]);
+    if (!puedeEditar(t.tienda_id)) return et(t.estado, ESTADO_TAREA[t.estado]);
     // Si hay un cambio de estado pendiente de enviar, se muestra el valor elegido
     const enCola = S.cola.find((c) => c.id === t.id && c.cambios.estado);
     const valor = enCola ? enCola.cambios.estado : t.estado;
@@ -452,7 +453,7 @@
   function vistaTienda(r) {
     const t = tiendaPorId(r.id);
     const req = S.requisitosTienda.filter((q) => q.tienda_id === t.id);
-    const faltanFirma = req.filter((q) => q.requisito !== 'R14' && !q.cumplido).length;
+    const faltanFirma = req.filter((q) => !q.es_checklist && !q.cumplido).length;
     let h = `<div class="cabecera"><div><h1>${esc(t.nombre)}</h1><p class="sub">${esc([t.provincia, t.direccion].filter(Boolean).join(' · '))} · Responsable: <b>${esc(t.responsable_nombre || '—')}</b></p></div>
       <div>${esAdmin() ? '<button class="btn" data-accion="fechas">Cambiar fechas</button>' : ''}</div></div>`;
 
@@ -460,12 +461,12 @@
     h += `<section class="tarjeta"><div class="ficha-cab">
       <div>
         <div class="dato"><div class="et-dato">Estado</div>${etTienda(t)}${t.motivo_estado ? `<div class="peq" style="margin-top:4px">${esc(t.motivo_estado)}</div>` : ''}</div>
-        <div class="dato"><div class="et-dato">Avance (${t.tareas_hechas}/${t.tareas_aplicables} tareas)</div>${barra(t.avance)}<div class="valor num">${t.avance}%</div></div>
+        <div class="dato"><div class="et-dato">Avance (${t.tareas_hechas}/${t.tareas_aplicables} necesidades)</div>${barra(t.avance)}<div class="valor num">${t.avance}%</div></div>
       </div>
       <div>
         <div class="dato"><div class="et-dato">Inicio de obra · Apertura</div><div class="valor">${fLarga(t.fecha_inicio)} → ${fLarga(t.fecha_apertura)}</div>
           <div class="peq">${t.dias_restantes === null || t.dias_restantes === undefined ? '' : t.dias_restantes >= 0 ? 'Faltan ' + t.dias_restantes + ' días' : 'Hace ' + (-t.dias_restantes) + ' días'}</div></div>
-        <div class="dato"><div class="et-dato">Requisitos de apertura</div>${barra(Math.round((100 * t.requisitos_cumplidos) / (t.requisitos_total || 14)), 'req')}<div class="valor num">${t.requisitos_cumplidos} de ${t.requisitos_total}</div></div>
+        <div class="dato"><div class="et-dato">Requisitos de apertura</div>${barra(Math.round((100 * t.requisitos_cumplidos) / (t.requisitos_total || 1)), 'req')}<div class="valor num">${t.requisitos_cumplidos} de ${t.requisitos_total}</div></div>
       </div>
       <div class="decision">${bloqueDecision(t, faltanFirma)}</div>
     </div></section>`;
@@ -473,7 +474,7 @@
     // Línea de tiempo de hitos
     const hitos = S.hitosTienda.filter((x) => x.tienda_id === t.id);
     const actual = (hitos.find((x) => !x.cumplido) || {}).hito;
-    h += '<section class="tarjeta"><h2>Hitos</h2><div class="linea-tiempo">';
+    h += `<section class="tarjeta"><h2>Hitos</h2><div class="linea-tiempo" style="--n:${hitos.length}">`;
     hitos.forEach((x) => {
       const cls = x.cumplido ? 'cumplido' : x.vencido ? 'vencido' : x.hito === actual ? 'actual' : '';
       const txt = x.cumplido ? 'Cumplido' : x.vencido ? 'Vencido' : x.hito === actual ? 'En curso' : 'Pendiente';
@@ -503,7 +504,9 @@
     if (t.go_decision === 'go') h += `<div style="margin:6px 0">${et('lista_para_abrir', 'Autorizada')} <span class="peq">${esc(nombrePerfil(t.go_por))} · ${fHora(t.go_en)}</span></div>`;
     else if (t.go_decision === 'no_go') h += `<div style="margin:6px 0">${et('bloqueada', 'Aplazada')} <span class="peq">${esc(t.go_motivo || '')} · ${esc(nombrePerfil(t.go_por))}</span></div>`;
     else h += `<div style="margin:6px 0">${et('pendiente', 'Sin decisión de Dirección')}</div>`;
+    if (t.abierta_en) h += `<div style="margin:6px 0">${et('abierta', 'Abierta')} <span class="peq">${esc(nombrePerfil(t.abierta_por))} · ${fHora(t.abierta_en)}</span></div>`;
     h += '<div class="acciones">';
+    if (puedeEditar(t.id) && t.go_decision === 'go' && !t.abierta_en) h += '<button class="btn primario" data-accion="abrir">Registrar apertura</button>';
     if (puedeEditar(t.id) && !t.checklist_firmado_en && t.estado !== 'abierta') h += `<button class="btn ${faltanFirma ? '' : 'primario'}" data-accion="firmar" ${faltanFirma ? 'aria-disabled="true"' : ''}>Firmar checklist</button>`;
     if (puedeDecidir() && t.estado !== 'abierta') {
       const listo = t.requisitos_cumplidos === t.requisitos_total;
@@ -573,12 +576,12 @@
     return h + '</tbody></table></div>';
   }
 
-  // Pestaña Requisitos: los 14 imprescindibles y su estado
+  // Pestaña Requisitos: los imprescindibles y su estado
   function pestanaRequisitos(t, req, faltanFirma) {
-    let h = `<div class="caja-info" style="margin:14px 18px">La tienda solo puede abrir con los 14 requisitos cumplidos. El responsable firma el checklist (R14) cuando R01–R13 están hechos y después Dirección autoriza la apertura. ${faltanFirma ? `Faltan <b>${faltanFirma}</b> requisitos para poder firmar.` : 'Ya se puede firmar el checklist.'}</div>`;
+    let h = `<div class="caja-info" style="margin:14px 18px">La tienda solo puede abrir con los ${req.length} requisitos cumplidos. El responsable firma el checklist cuando los demás están hechos, Dirección autoriza la apertura y el responsable la registra. ${faltanFirma ? `Faltan <b>${faltanFirma}</b> requisitos para poder firmar.` : 'Ya se puede firmar el checklist.'}</div>`;
     req.forEach((q) => {
       h += `<div class="req-fila"><span class="req-cod">${esc(q.requisito)}</span>
-        <div><b>${esc(q.nombre)}</b><div class="peq">${esc(dptoNombre(q.departamento))} · ${q.hechas}/${q.tareas} tareas</div>
+        <div><b>${esc(q.nombre)}</b><div class="peq">${q.es_checklist ? 'Responsable de tienda · se cumple al firmar' : esc(dptoNombre(q.departamento)) + ' · ' + q.hechas + '/' + q.tareas + ' necesidades'}</div>
         ${q.pendientes ? `<div class="peq">Pendiente: ${esc(q.pendientes)}</div>` : ''}</div>
         <div>${q.cumplido ? et('cumplido', 'Cumplido') : et('pendiente', 'Pendiente')}</div></div>`;
     });
@@ -631,9 +634,17 @@
   function vistaCalendario(r) {
     const t = tiendaPorId(r.id) || tiendaPorId(S.yo.tienda_id) || S.tiendas[0];
     if (!t) return '<div class="vacio">Sin tiendas.</div>';
-    let h = `<div class="cabecera"><div><h1>Calendario</h1><p class="sub">Cronograma por semanas, como el Excel de calendarización. Pulsa una barra para abrir la tarea.</p></div></div>`;
+    let h = `<div class="cabecera"><div><h1>Calendario</h1><p class="sub">Cronograma por semanas, como el Excel de calendarización. Pulsa un bloque para ver sus tareas y una barra para abrir la tarea.</p></div></div>`;
     h += '<section class="tarjeta sin-pad">' + calendarioHTML(t, true) + '</section>';
     return h;
+  }
+
+  // % de un bloque = media de sus apartados (hecha 100, en curso 50, resto 0).
+  // No cuentan las que no aplican ni las posteriores a la apertura (igual que el avance de la tienda).
+  function mediaBloque(ts) {
+    const v = ts.filter((x) => x.estado !== 'no_aplica' && !x.post_apertura);
+    if (!v.length) return 0;
+    return Math.round(v.reduce((s, x) => s + (x.estado === 'hecha' ? 100 : x.estado === 'en_curso' ? 50 : 0), 0) / v.length);
   }
 
   function calendarioHTML(t, conSelector) {
@@ -653,17 +664,18 @@
     const pos = (s) => (diasEntre(desde, s) / totalDias) * 100;        // % desde la izquierda
     const ancho = (a, b) => ((diasEntre(a, b) + 1) / totalDias) * 100;
     const hoy = hoyISO();
-    const checklist = (S.hitosTienda.find((x) => x.tienda_id === t.id && x.hito === 'H7') || {}).fecha;
+    const checklist = (S.hitosTienda.find((x) => x.tienda_id === t.id && x.tipo === 'checklist') || {}).fecha;
     const opt = (v, txt, sel) => `<option value="${esc(v)}" ${sel === v ? 'selected' : ''}>${esc(txt)}</option>`;
 
     let h = '<div class="filtros no-imprimir">';
     if (conSelector) h += `<div class="grupo"><label for="calTienda">Tienda</label><select id="calTienda" data-cal="tienda">${S.tiendas.map((x) => opt(x.id, x.nombre, t.id)).join('')}</select></div>`;
     h += `<div class="grupo"><label for="calDpto">Departamento</label><select id="calDpto" data-cal="dpto">${opt('', 'Todos', f.dpto)}${S.departamentos.map((d) => opt(d.codigo, d.nombre, f.dpto)).join('')}</select></div>`;
     h += `<div class="grupo check"><label><input type="checkbox" data-cal="ocultarHechas" ${f.ocultarHechas ? 'checked' : ''}> Ocultar hechas</label></div>`;
+    h += `<button class="btn peq" data-cal-todo="abrir">Desplegar todo</button><button class="btn peq" data-cal-todo="cerrar">Plegar todo</button>`;
     h += `<button class="btn peq" data-accion="imprimir">Imprimir</button><span class="contador">${esc(t.nombre)} · ${fLarga(ini)} → ${fLarga(ap)}</span></div>`;
 
     // Leyenda (como la del Excel, más los estados)
-    h += `<div class="cal-leyenda"><span><i class="cal-l ventana"></i>Ventana de trabajo</span><span><i class="cal-l limite"></i>Fecha límite</span>
+    h += `<div class="cal-leyenda"><span><i class="cal-l bloque"><i></i></i>Bloque: el relleno es su % hecho</span><span><i class="cal-l ventana"></i>Ventana de trabajo</span><span><i class="cal-l limite"></i>Fecha límite</span>
       <span><i class="cal-l repaso"></i>Día de repaso (checklist)</span><span><i class="cal-l apertura"></i>Día de apertura</span><span><i class="cal-l hoy"></i>Hoy</span>
       <span><i class="cal-l b-hecha"></i>Hecha</span><span><i class="cal-l b-en_curso"></i>En curso</span><span><i class="cal-l b-bloqueada"></i>Bloqueada</span><span><i class="cal-l b-vencida"></i>Vencida</span></div>`;
 
@@ -701,17 +713,29 @@
     h += `<div class="cal-fila cal-hitos"><div class="cal-et"><b>Hitos</b></div><div class="cal-pista">${capas}${hitos.map((x, i) =>
       `<span class="cal-hito ${x.cumplido ? 'cumplido' : x.vencido ? 'vencido' : ''} ${i % 2 ? 'abajo' : ''}" style="left:${pos(x.fecha) + ancho(x.fecha, x.fecha) / 2}%" title="${i + 1}. ${esc(x.nombre)} · ${fLarga(x.fecha)} · ${x.cumplido ? 'cumplido' : x.vencido ? 'vencido' : 'pendiente'}"><i>${i + 1}</i></span>`).join('')}</div></div>`;
 
-    // Filas agrupadas por departamento
+    // Bloques por departamento: plegados muestran nombre, % medio y barra resumen; desplegados, sus tareas
     S.departamentos.forEach((d) => {
       const ts = tareas.filter((x) => x.departamento === d.codigo).sort((a, b) => String(a.fecha_inicio_ventana).localeCompare(String(b.fecha_inicio_ventana)) || a.orden - b.orden);
       if (!ts.length) return;
-      const pct = avanceDe(S.tareas.filter((x) => x.tienda_id === t.id && x.departamento === d.codigo));
-      h += `<div class="cal-fila cal-dpto"><div class="cal-et"><b>${esc(d.nombre)}</b> <span class="peq">${pct}%</span></div><div class="cal-pista cal-rejilla-fondo">${capas}</div></div>`;
+      const todas = S.tareas.filter((x) => x.tienda_id === t.id && x.departamento === d.codigo);
+      const pct = mediaBloque(todas);
+      const abierto = f.dpto === d.codigo || S.calAbiertos.has(d.codigo);
+      // Barra resumen: del primer inicio a la última fecha límite del bloque
+      const ini0 = ts.reduce((m, x) => { const a = x.fecha_inicio_ventana && x.fecha_inicio_ventana <= x.fecha_limite ? x.fecha_inicio_ventana : x.fecha_limite; return a < m ? a : m; }, '9999-12-31');
+      const fin0 = ts.reduce((m, x) => (x.fecha_limite > m ? x.fecha_limite : m), '0000-01-01');
+      const bloq = todas.filter((x) => x.estado === 'bloqueada').length;
+      const venc = todas.filter((x) => x.vencida).length;
+      const marcas = (bloq ? `<span class="et bloqueada">${bloq} bloq.</span>` : '') + (venc ? `<span class="et vencida">${venc} venc.</span>` : '');
+      const claseResumen = bloq ? 'r-bloqueada' : venc ? 'r-vencida' : pct === 100 ? 'r-hecha' : '';
+      h += `<div class="cal-fila cal-dpto ${abierto ? 'abierto' : ''}" role="button" tabindex="0" aria-expanded="${abierto}" data-cal-bloque="${esc(d.codigo)}" title="${abierto ? 'Plegar' : 'Desplegar'} ${esc(d.nombre)}">
+        <div class="cal-et"><span class="cal-flecha" aria-hidden="true">▸</span><b>${esc(d.nombre)}</b> <span class="cal-pct">${pct}%</span> ${marcas}</div>
+        <div class="cal-pista cal-rejilla-fondo">${capas}<div class="cal-resumen ${claseResumen}" style="left:${pos(ini0)}%;width:${ancho(ini0, fin0)}%" title="${esc(d.nombre)}: ${pct}% (media de ${todas.filter((x) => x.estado !== 'no_aplica' && !x.post_apertura).length} apartados) · ${fLarga(ini0)} → ${fLarga(fin0)}"><i style="width:${pct}%"></i></div></div></div>`;
+      if (!abierto) return;
       ts.forEach((x) => {
         const a = x.fecha_inicio_ventana && x.fecha_inicio_ventana <= x.fecha_limite ? x.fecha_inicio_ventana : x.fecha_limite;
         const estadoBarra = x.estado === 'hecha' ? 'hecha' : x.estado === 'bloqueada' ? 'bloqueada' : x.vencida ? 'vencida' : x.estado === 'en_curso' ? 'en_curso' : x.estado === 'no_aplica' ? 'no_aplica' : 'pendiente';
         const titulo = `${x.codigo} ${x.titulo}${x.requisito ? ' (requisito ' + x.requisito + ')' : ''} · ${ESTADO_TAREA[x.estado]} · ${fLarga(a)} → ${fLarga(x.fecha_limite)}${x.responsable_texto ? ' · ' + x.responsable_texto : ''}`;
-        h += `<div class="cal-fila ${esReciente(x.id) ? 'recien' : ''}"><div class="cal-et" title="${esc(x.codigo + ' ' + x.titulo)}"><span class="cod">${esc(x.codigo)}</span> ${esc(x.titulo)}</div>
+        h += `<div class="cal-fila cal-tarea ${esReciente(x.id) ? 'recien' : ''}"><div class="cal-et" title="${esc(x.codigo + ' ' + x.titulo)}"><span class="cod">${esc(x.codigo)}</span> ${esc(x.titulo)}</div>
           <div class="cal-pista cal-rejilla-fondo">${capas}<div role="button" tabindex="0" class="cal-barra b-${estadoBarra}" data-tarea="${esc(x.id)}" style="left:${pos(a)}%;width:${ancho(a, x.fecha_limite)}%" title="${esc(titulo)}" aria-label="${esc(titulo)}"><span class="cal-limite"></span></div></div></div>`;
       });
     });
@@ -806,6 +830,16 @@
     if (tSel) tSel.addEventListener('change', () => { S.filtroDpto.tienda = tSel.value; pintar(); });
     const hChk = v.querySelector('[data-dpto-hechas]');
     if (hChk) hChk.addEventListener('change', () => { S.filtroDpto.verHechas = hChk.checked; pintar(); });
+    // Plegar / desplegar bloques del calendario
+    v.querySelectorAll('[data-cal-bloque]').forEach((el) => {
+      const alternar = () => { const c = el.dataset.calBloque; if (S.calAbiertos.has(c)) S.calAbiertos.delete(c); else S.calAbiertos.add(c); pintar(); const n = $(`[data-cal-bloque="${c}"]`); if (n) n.focus(); };
+      el.addEventListener('click', alternar);
+      el.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); alternar(); } });
+    });
+    v.querySelectorAll('[data-cal-todo]').forEach((b) => b.addEventListener('click', () => {
+      if (b.dataset.calTodo === 'abrir') S.departamentos.forEach((d) => S.calAbiertos.add(d.codigo)); else S.calAbiertos.clear();
+      pintar();
+    }));
     // Filtros del calendario
     v.querySelectorAll('[data-cal]').forEach((el) => el.addEventListener('change', () => {
       if (el.dataset.cal === 'tienda') { ir('#calendario=' + encodeURIComponent(el.value)); return; }
@@ -832,13 +866,18 @@
     }
     if (boton.getAttribute('aria-disabled') === 'true') {
       if (nombre === 'firmar') aviso('Para firmar faltan requisitos. Revisa la pestaña «Requisitos de apertura».', 'mal');
-      if (nombre === 'go') aviso('Solo se puede autorizar con los 14 requisitos cumplidos.', 'mal');
+      if (nombre === 'go') aviso('Solo se puede autorizar con todos los requisitos cumplidos y el checklist firmado.', 'mal');
       return;
     }
     if (nombre === 'firmar') {
       if (!(await confirmar('Firmar checklist', `Confirmas que en ${t.nombre} se ha revisado todo y funciona.`, 'Firmar'))) return;
       const { error } = await sb.rpc('firmar_checklist', { p_tienda: t.id });
       if (error) aviso(textoError(error), 'mal'); else { aviso('Checklist firmado', 'bien'); await cargarTodo(); }
+    }
+    if (nombre === 'abrir') {
+      if (!(await confirmar('Registrar apertura', `Confirmas que ${t.nombre} ha abierto. No se puede deshacer desde el panel.`, 'Registrar apertura'))) return;
+      const { error } = await sb.rpc('registrar_apertura', { p_tienda: t.id });
+      if (error) aviso(textoError(error), 'mal'); else { aviso('Apertura registrada', 'bien'); await cargarTodo(); }
     }
     if (nombre === 'go') {
       if (!(await confirmar('Autorizar apertura', `Autorizas la apertura de ${t.nombre} el ${fLarga(t.fecha_apertura)}.`, 'Autorizar'))) return;
@@ -878,7 +917,7 @@
     if (!t) return;
     S.tareaAbierta = t.id; S.versionAbierta = t.version; S.formSucio = false;
     const ti = tiendaPorId(t.tienda_id);
-    const editable = puedeEditar(t.tienda_id) && t.codigo !== 'APR-03';
+    const editable = puedeEditar(t.tienda_id);
     const deps = S.dependencias.filter((d) => d.tarea_id === t.id).map((d) => tareaPorId(d.depende_de_id)).filter(Boolean);
     const bloquea = S.dependencias.filter((d) => d.depende_de_id === t.id).map((d) => tareaPorId(d.tarea_id)).filter(Boolean);
     const estadoIni = opciones.pedirBloqueo ? 'bloqueada' : t.estado;
@@ -895,7 +934,7 @@
         <dt>Hito</dt><dd>${esc(hitoNombre(t.hito) || '—')}</dd>
         <dt>Prioridad</dt><dd>${esc(PRIORIDAD[t.prioridad])}</dd>
         <dt>Ventana</dt><dd>${fLarga(t.fecha_inicio_ventana)} → <b>${fLarga(t.fecha_limite)}</b>${t.fecha_limite_manual ? ' <span class="peq">(fecha ajustada)</span>' : ''} <span class="peq">${esc(relDias(t.dias_restantes, t.estado))}</span></dd>
-        <dt>Evidencia</dt><dd>${esc(t.evidencia || '—')}</dd>
+        ${t.evidencia ? `<dt>Evidencia</dt><dd>${esc(t.evidencia)}</dd>` : ''}
         <dt>Última edición</dt><dd>${esc(nombrePerfil(t.actualizado_por) || 'Carga inicial')} · ${fHora(t.actualizado_en)}</dd>
       </dl>`;
     if (deps.length) {
@@ -906,7 +945,6 @@
 
     // Formulario de seguimiento
     h += '<div class="panel-sec"><h3>Seguimiento</h3><div id="zonaConflicto"></div>';
-    if (t.codigo === 'APR-03') h += '<div class="caja-info">Esta tarea se completa con el botón «Firmar checklist» de la ficha de la tienda.</div>';
     if (editable) {
       h += `<form id="formTarea">
         <label for="tEstado">Estado</label><select id="tEstado">${ops}</select>
