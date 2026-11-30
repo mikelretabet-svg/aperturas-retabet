@@ -20,7 +20,7 @@
   const ROL = { admin: 'Administrador', director: 'Dirección', responsable: 'Responsable de tienda' };
   const CAMPO = {
     estado: 'Estado', motivo_bloqueo: 'Motivo de bloqueo', responsable_texto: 'Responsable', enlace: 'Enlace', notas: 'Notas',
-    fecha_limite_manual: 'Fecha límite', fecha_apertura: 'Fecha de apertura', fecha_inicio: 'Inicio de obra',
+    fecha_limite_manual: 'Fecha límite', fecha_apertura: 'Fecha de apertura', fecha_inicio: 'Firma del contrato', fecha_obra: 'Inicio de obra',
     go_decision: 'Autorización de apertura', go_motivo: 'Motivo del aplazamiento', go_por: 'Decidido por', go_en: 'Fecha de decisión',
     abierta_en: 'Apertura registrada', abierta_por: 'Apertura registrada por', checklist_firmado_por: 'Checklist firmado por', checklist_firmado_en: 'Fecha de firma', titulo: 'Título', prioridad: 'Prioridad',
     responsable_nombre: 'Responsable de tienda', peso: 'Peso', requisito: 'Requisito', hito: 'Hito'
@@ -464,7 +464,7 @@
         <div class="dato"><div class="et-dato">Avance (${t.tareas_hechas}/${t.tareas_aplicables} necesidades)</div>${barra(t.avance)}<div class="valor num">${t.avance}%</div></div>
       </div>
       <div>
-        <div class="dato"><div class="et-dato">Inicio de obra · Apertura</div><div class="valor">${fLarga(t.fecha_inicio)} → ${fLarga(t.fecha_apertura)}</div>
+        <div class="dato"><div class="et-dato">Firma del contrato · Inicio de obra · Apertura</div><div class="valor">${t.fecha_inicio ? fLarga(t.fecha_inicio) : 'Sin firmar'} → ${fLarga(t.fecha_obra)} → ${fLarga(t.fecha_apertura)}</div>
           <div class="peq">${t.dias_restantes === null || t.dias_restantes === undefined ? '' : t.dias_restantes >= 0 ? 'Faltan ' + t.dias_restantes + ' días' : 'Hace ' + (-t.dias_restantes) + ' días'}</div></div>
         <div class="dato"><div class="et-dato">Requisitos de apertura</div>${barra(Math.round((100 * t.requisitos_cumplidos) / (t.requisitos_total || 1)), 'req')}<div class="valor num">${t.requisitos_cumplidos} de ${t.requisitos_total}</div></div>
       </div>
@@ -529,7 +529,8 @@
     else if (f.vence) lista = lista.filter((x) => abierta(x) && x.dias_restantes !== null && x.dias_restantes <= Number(f.vence));
     if (f.criticas) lista = lista.filter((x) => x.es_critica);
     if (f.texto) { const q = f.texto.toLowerCase(); lista = lista.filter((x) => (x.codigo + ' ' + x.titulo + ' ' + (x.responsable_texto || '')).toLowerCase().includes(q)); }
-    lista.sort((a, b) => String(a.fecha_limite || '9999').localeCompare(String(b.fecha_limite || '9999')) || a.orden - b.orden);
+    // Las necesidades sin fecha (pendientes de la firma del contrato) van las primeras
+    lista.sort((a, b) => String(a.fecha_limite || '0000').localeCompare(String(b.fecha_limite || '0000')) || a.orden - b.orden);
     const total = S.tareas.filter((x) => x.tienda_id === t.id).length;
 
     const opt = (v, txt, sel) => `<option value="${esc(v)}" ${sel === v ? 'selected' : ''}>${esc(txt)}</option>`;
@@ -649,8 +650,15 @@
 
   function calendarioHTML(t, conSelector) {
     const f = S.filtroCal;
-    const ap = t.fecha_apertura, ini = t.fecha_inicio;
-    if (!ap || !ini) return '<div class="vacio">Esta tienda no tiene fechas de inicio y apertura.</div>';
+    const ap = t.fecha_apertura;
+    if (!ap) return '<div class="vacio">Esta tienda no tiene fecha de apertura.</div>';
+    const hoy = hoyISO();
+    // Sin contrato firmado, el calendario arranca hoy y las ventanas que empiezan con la firma se dibujan desde hoy
+    const ini = t.fecha_inicio || hoy;
+    const inicioBarra = (x) => {
+      const a = x.fecha_inicio_ventana || (x.inicio_ancla === 'inicio' ? hoy : null);
+      return a && a <= x.fecha_limite ? a : x.fecha_limite;
+    };
     let tareas = S.tareas.filter((x) => x.tienda_id === t.id && x.fecha_limite);
     if (f.dpto) tareas = tareas.filter((x) => x.departamento === f.dpto);
     if (f.ocultarHechas) tareas = tareas.filter(abierta);
@@ -663,7 +671,6 @@
     const totalDias = semanas * 7;
     const pos = (s) => (diasEntre(desde, s) / totalDias) * 100;        // % desde la izquierda
     const ancho = (a, b) => ((diasEntre(a, b) + 1) / totalDias) * 100;
-    const hoy = hoyISO();
     const checklist = (S.hitosTienda.find((x) => x.tienda_id === t.id && x.tipo === 'checklist') || {}).fecha;
     const opt = (v, txt, sel) => `<option value="${esc(v)}" ${sel === v ? 'selected' : ''}>${esc(txt)}</option>`;
 
@@ -672,7 +679,7 @@
     h += `<div class="grupo"><label for="calDpto">Departamento</label><select id="calDpto" data-cal="dpto">${opt('', 'Todos', f.dpto)}${S.departamentos.map((d) => opt(d.codigo, d.nombre, f.dpto)).join('')}</select></div>`;
     h += `<div class="grupo check"><label><input type="checkbox" data-cal="ocultarHechas" ${f.ocultarHechas ? 'checked' : ''}> Ocultar hechas</label></div>`;
     h += `<button class="btn peq" data-cal-todo="abrir">Desplegar todo</button><button class="btn peq" data-cal-todo="cerrar">Plegar todo</button>`;
-    h += `<button class="btn peq" data-accion="imprimir">Imprimir</button><span class="contador">${esc(t.nombre)} · ${fLarga(ini)} → ${fLarga(ap)}</span></div>`;
+    h += `<button class="btn peq" data-accion="imprimir">Imprimir</button><span class="contador">${esc(t.nombre)} · firma ${t.fecha_inicio ? fLarga(t.fecha_inicio) : 'pendiente'} · obra ${fLarga(t.fecha_obra)} · apertura ${fLarga(ap)}</span></div>`;
 
     // Leyenda (como la del Excel, más los estados)
     h += `<div class="cal-leyenda"><span><i class="cal-l bloque"><i></i></i>Bloque: el relleno es su % hecho</span><span><i class="cal-l ventana"></i>Ventana de trabajo</span><span><i class="cal-l limite"></i>Fecha límite</span>
@@ -680,8 +687,8 @@
       <span><i class="cal-l b-hecha"></i>Hecha</span><span><i class="cal-l b-en_curso"></i>En curso</span><span><i class="cal-l b-bloqueada"></i>Bloqueada</span><span><i class="cal-l b-vencida"></i>Vencida</span></div>`;
 
     // Lista de hitos numerados (los números coinciden con las marcas de la línea de tiempo)
-    h += '<div class="cal-lista-hitos">' + S.hitosTienda.filter((x) => x.tienda_id === t.id && x.fecha).map((x, i) =>
-      `<span class="cal-chip ${x.cumplido ? 'cumplido' : x.vencido ? 'vencido' : ''}"><b>${i + 1}</b>${esc(x.nombre)} <small>${fCorta(x.fecha)}</small></span>`).join('') + '</div>';
+    h += '<div class="cal-lista-hitos">' + S.hitosTienda.filter((x) => x.tienda_id === t.id).map((x, i) =>
+      `<span class="cal-chip ${x.cumplido ? 'cumplido' : x.vencido ? 'vencido' : ''}"><b>${i + 1}</b>${esc(x.nombre)} <small>${x.fecha ? fCorta(x.fecha) : 'sin fecha'}</small></span>`).join('') + '</div>';
 
     // Capas verticales comunes: repaso, apertura, hoy
     const capas = (checklist ? `<div class="cal-col repaso" style="left:${pos(checklist)}%;width:${ancho(checklist, checklist)}%"></div>` : '')
@@ -708,10 +715,11 @@
     h += `<div class="cal-fila cal-cab"><div class="cal-et">Tarea</div><div class="cal-pista cal-rejilla">${sem}</div></div>`;
 
     // Hitos
-    const hitos = S.hitosTienda.filter((x) => x.tienda_id === t.id && x.fecha);
+    // Se conserva el número de cada hito aunque alguno no tenga fecha (ese no se dibuja en la línea)
+    const hitos = S.hitosTienda.filter((x) => x.tienda_id === t.id).map((x, i) => Object.assign({ num: i + 1 }, x)).filter((x) => x.fecha);
     // Cada hito se marca con su número en la línea de tiempo; nombres y fechas van en la lista de encima
     h += `<div class="cal-fila cal-hitos"><div class="cal-et"><b>Hitos</b></div><div class="cal-pista">${capas}${hitos.map((x, i) =>
-      `<span class="cal-hito ${x.cumplido ? 'cumplido' : x.vencido ? 'vencido' : ''} ${i % 2 ? 'abajo' : ''}" style="left:${pos(x.fecha) + ancho(x.fecha, x.fecha) / 2}%" title="${i + 1}. ${esc(x.nombre)} · ${fLarga(x.fecha)} · ${x.cumplido ? 'cumplido' : x.vencido ? 'vencido' : 'pendiente'}"><i>${i + 1}</i></span>`).join('')}</div></div>`;
+      `<span class="cal-hito ${x.cumplido ? 'cumplido' : x.vencido ? 'vencido' : ''} ${i % 2 ? 'abajo' : ''}" style="left:${pos(x.fecha) + ancho(x.fecha, x.fecha) / 2}%" title="${x.num}. ${esc(x.nombre)} · ${fLarga(x.fecha)} · ${x.cumplido ? 'cumplido' : x.vencido ? 'vencido' : 'pendiente'}"><i>${x.num}</i></span>`).join('')}</div></div>`;
 
     // Bloques por departamento: plegados muestran nombre, % medio y barra resumen; desplegados, sus tareas
     S.departamentos.forEach((d) => {
@@ -721,7 +729,7 @@
       const pct = mediaBloque(todas);
       const abierto = f.dpto === d.codigo || S.calAbiertos.has(d.codigo);
       // Barra resumen: del primer inicio a la última fecha límite del bloque
-      const ini0 = ts.reduce((m, x) => { const a = x.fecha_inicio_ventana && x.fecha_inicio_ventana <= x.fecha_limite ? x.fecha_inicio_ventana : x.fecha_limite; return a < m ? a : m; }, '9999-12-31');
+      const ini0 = ts.reduce((m, x) => { const a = inicioBarra(x); return a < m ? a : m; }, '9999-12-31');
       const fin0 = ts.reduce((m, x) => (x.fecha_limite > m ? x.fecha_limite : m), '0000-01-01');
       const bloq = todas.filter((x) => x.estado === 'bloqueada').length;
       const venc = todas.filter((x) => x.vencida).length;
@@ -732,7 +740,7 @@
         <div class="cal-pista cal-rejilla-fondo">${capas}<div class="cal-resumen ${claseResumen}" style="left:${pos(ini0)}%;width:${ancho(ini0, fin0)}%" title="${esc(d.nombre)}: ${pct}% (media de ${todas.filter((x) => x.estado !== 'no_aplica' && !x.post_apertura).length} apartados) · ${fLarga(ini0)} → ${fLarga(fin0)}"><i style="width:${pct}%"></i></div></div></div>`;
       if (!abierto) return;
       ts.forEach((x) => {
-        const a = x.fecha_inicio_ventana && x.fecha_inicio_ventana <= x.fecha_limite ? x.fecha_inicio_ventana : x.fecha_limite;
+        const a = inicioBarra(x);
         const estadoBarra = x.estado === 'hecha' ? 'hecha' : x.estado === 'bloqueada' ? 'bloqueada' : x.vencida ? 'vencida' : x.estado === 'en_curso' ? 'en_curso' : x.estado === 'no_aplica' ? 'no_aplica' : 'pendiente';
         const titulo = `${x.codigo} ${x.titulo}${x.requisito ? ' (requisito ' + x.requisito + ')' : ''} · ${ESTADO_TAREA[x.estado]} · ${fLarga(a)} → ${fLarga(x.fecha_limite)}${x.responsable_texto ? ' · ' + x.responsable_texto : ''}`;
         h += `<div class="cal-fila cal-tarea ${esReciente(x.id) ? 'recien' : ''}"><div class="cal-et" title="${esc(x.codigo + ' ' + x.titulo)}"><span class="cod">${esc(x.codigo)}</span> ${esc(x.titulo)}</div>
@@ -1247,22 +1255,26 @@
     });
   }
 
-  // Cambio de fechas de una tienda (solo admin)
+  // Cambio de fechas de una tienda (solo admin): firma del contrato, inicio de obra y apertura
   function modalFechas(t) {
     const m = abrirModal(`<h2>Fechas de ${esc(t.nombre)}</h2>
-      <p class="peq">Las tareas ancladas a la apertura se recalculan solas. Las fechas ajustadas a mano no se mueven.</p>
-      <label for="mInicio">Inicio de obra</label><input id="mInicio" type="date" value="${esc(t.fecha_inicio || '')}">
+      <p class="peq">Las fechas de las necesidades se recalculan solas. Las ajustadas a mano no se mueven.</p>
+      <label for="mInicio">Firma del contrato (vacío = sin firmar)</label><input id="mInicio" type="date" value="${esc(t.fecha_inicio || '')}">
+      <label for="mObra">Inicio de obra</label><input id="mObra" type="date" value="${esc(t.fecha_obra || '')}">
       <label for="mApertura">Apertura objetivo</label><input id="mApertura" type="date" value="${esc(t.fecha_apertura || '')}">
-      <label><input type="checkbox" id="mTodas"> Aplicar las mismas fechas a las cuatro tiendas</label>
+      <label><input type="checkbox" id="mTodas"> Aplicar el inicio de obra y la apertura a las cuatro tiendas (la firma es de cada tienda)</label>
       <p id="mError" class="error-linea"></p>
       <div class="acciones"><button class="btn" data-r="0">Cancelar</button><button class="btn primario" data-r="1">Guardar fechas</button></div>`);
     m.querySelector('[data-r="0"]').addEventListener('click', cerrarModal);
     m.querySelector('[data-r="1"]').addEventListener('click', async () => {
-      const ini = $('#mInicio').value || null, ap = $('#mApertura').value || null;
-      if (ini && ap && ap < ini) { $('#mError').textContent = 'La apertura no puede ser anterior al inicio de obra.'; return; }
+      const ini = $('#mInicio').value || null, obra = $('#mObra').value || null, ap = $('#mApertura').value || null;
+      if (ini && obra && obra < ini) { $('#mError').textContent = 'El inicio de obra no puede ser anterior a la firma del contrato.'; return; }
+      if (obra && ap && ap < obra) { $('#mError').textContent = 'La apertura no puede ser anterior al inicio de obra.'; return; }
+      if (ini && ap && ap < ini) { $('#mError').textContent = 'La apertura no puede ser anterior a la firma del contrato.'; return; }
       const objetivo = $('#mTodas').checked ? S.tiendas : [t];
       for (const x of objetivo) {
-        const { data, error } = await sb.from('tiendas').update({ fecha_inicio: ini, fecha_apertura: ap }).eq('id', x.id).eq('version', x.version).select('id');
+        const cambios = x.id === t.id ? { fecha_inicio: ini, fecha_obra: obra, fecha_apertura: ap } : { fecha_obra: obra, fecha_apertura: ap };
+        const { data, error } = await sb.from('tiendas').update(cambios).eq('id', x.id).eq('version', x.version).select('id');
         if (error) { $('#mError').textContent = textoError(error); return; }
         if (!data || !data.length) { $('#mError').textContent = `${x.nombre} ha cambiado mientras editabas. Pulsa Actualizar y repite.`; return; }
       }
