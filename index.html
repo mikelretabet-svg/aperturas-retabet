@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="es" data-tema="claro">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://vbmeoyejphcgrsoquozf.supabase.co; connect-src 'self' https://vbmeoyejphcgrsoquozf.supabase.co wss://vbmeoyejphcgrsoquozf.supabase.co; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex,nofollow">
+<meta name="theme-color" content="#001506">
+<meta name="color-scheme" content="light dark">
+<title>Aperturas RETAbet · Seguimiento</title>
+<link rel="icon" href="data:,">
+<script src="tema.js"></script>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<!-- Pantalla de entrada -->
+<main id="pantallaLogin" class="login oculto">
+  <form id="formLogin" class="login-caja" autocomplete="on">
+    <div class="login-marca"><img src="img/logo-retabet.png" alt="RETAbet" class="logo-login"></div>
+    <div class="login-cuerpo">
+      <h1>Seguimiento de aperturas</h1>
+      <label for="loginUsuario">Usuario</label>
+      <input id="loginUsuario" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required>
+      <label for="loginClave">Contraseña</label>
+      <input id="loginClave" name="password" type="password" autocomplete="current-password" required>
+      <p id="loginError" class="error-linea" role="alert"></p>
+      <button id="loginBoton" class="btn primario ancho" type="submit">Entrar</button>
+      <div class="pref-login">
+        <button type="button" class="btn peq" data-pref="tema" aria-label="Cambiar entre modo claro y oscuro"><span class="ico-tema"></span></button>
+        <button type="button" class="btn peq" data-pref="menos" aria-label="Reducir tamaño de letra">A−</button>
+        <button type="button" class="btn peq" data-pref="mas" aria-label="Ampliar tamaño de letra">A+</button>
+      </div>
+    </div>
+  </form>
+</main>
+
+<!-- Aplicación -->
+<div id="app" class="oculto">
+  <header class="barra">
+    <button id="btnMenu" class="btn-barra solo-movil" aria-label="Abrir menú" aria-expanded="false">☰</button>
+    <a href="#general" class="marca" aria-label="Ir a la vista general"><img src="img/logo-retabet.png" alt="RETAbet" class="logo-barra"><span class="marca-texto">Aperturas</span></a>
+    <div class="barra-hueco"></div>
+    <span id="estadoVivo" class="estado-vivo" role="status" title="Conexión en vivo"><i></i><span class="ev-texto">Conectando…</span></span>
+    <button id="btnCola" class="btn-barra cola oculto" aria-label="Cambios pendientes de enviar"></button>
+    <span id="estadoDatos" class="estado-datos solo-escritorio"></span>
+    <div class="grupo-pref solo-escritorio" role="group" aria-label="Tamaño de letra">
+      <button class="btn-barra" data-pref="menos" aria-label="Reducir tamaño de letra">A−</button>
+      <button class="btn-barra" data-pref="normal" aria-label="Tamaño de letra normal"><span class="pct-letra">100%</span></button>
+      <button class="btn-barra" data-pref="mas" aria-label="Ampliar tamaño de letra">A+</button>
+    </div>
+    <button class="btn-barra" data-pref="tema" aria-label="Cambiar entre modo claro y oscuro"><span class="ico-tema"></span></button>
+    <button id="btnAvisos" class="btn-barra campana" aria-label="Avisos" aria-expanded="false" aria-controls="panelAvisos">
+      <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
+      <span id="numAvisos" class="num-avisos oculto">0</span></button>
+    <button id="btnActualizar" class="btn-barra solo-escritorio">Actualizar</button>
+    <span id="usuarioActual" class="usuario-actual solo-escritorio"></span>
+    <button id="btnSalir" class="btn-barra">Salir</button>
+  </header>
+  <div class="cuerpo">
+    <nav id="menu" class="menu" aria-label="Navegación"></nav>
+    <main id="vista" class="vista" tabindex="-1"></main>
+  </div>
+</div>
+
+<!-- Lista de avisos (campana) -->
+<section id="panelAvisos" class="panel-avisos oculto" aria-label="Avisos"></section>
+<!-- Panel lateral de detalle de tarea -->
+<div id="fondoPanel" class="fondo-panel oculto"></div>
+<aside id="panelTarea" class="panel-tarea oculto" aria-label="Detalle de tarea"></aside>
+<!-- Ventana modal genérica -->
+<div id="modal" class="modal oculto" role="dialog" aria-modal="true"></div>
+<div id="avisos" class="avisos" aria-live="polite"></div>
+
+<script src="vendor/supabase-2.119.2.js"></script>
+<script src="config.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
